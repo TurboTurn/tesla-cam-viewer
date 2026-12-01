@@ -2144,10 +2144,17 @@ function updateTimestampOverlay() {
 // ═══════════════════════════════════════════
 // Controls
 // ═══════════════════════════════════════════
-document.getElementById('playBtn').onclick = () => {
+function togglePlay() {
   trackClick(isPlaying ? '暂停' : '播放');
   if (isPlaying) pauseAll(); else playAll();
-};
+}
+document.getElementById('playBtn').onclick = togglePlay;
+
+// 点击视频画面切换播放/暂停（与左下角按钮等效，无需瞄准小按钮）
+document.getElementById('videoGrid').addEventListener('click', () => {
+  if (!Object.keys(videos).length) return;   // 还没加载视频时不响应
+  togglePlay();
+});
 
 // Speed control
 document.getElementById('speedSelect').onchange = (e) => {
