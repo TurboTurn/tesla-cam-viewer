@@ -137,6 +137,19 @@ body > footer .sep { color:var(--border); margin:0 4px; }
 .seg-item:hover .seg-del { opacity:1; }
 .seg-item .seg-del:hover { background:rgba(232,33,15,.12); color:var(--accent); }
 
+/* Multi-select batch delete */
+#multiSelectBtn { margin-top:10px; width:100%; justify-content:center; font-size:12px; }
+#multiSelectBtn.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+.ms-check { flex-shrink:0; width:16px; height:16px; margin-right:9px; accent-color:var(--accent); cursor:pointer; }
+.event-item.ms-row, .seg-item.ms-row { cursor:default; }
+.event-item.ms-row:hover, .seg-item.ms-row:hover { background:transparent; }
+.batch-bar { display:none; align-items:center; gap:8px; padding:10px 14px; border-top:1px solid var(--border); background:var(--panel); box-shadow:0 -4px 16px rgba(20,25,35,.08); flex-shrink:0; z-index:5; }
+.batch-bar.show { display:flex; }
+.batch-count { flex:1; font-size:13px; color:var(--text); font-weight:600; }
+.batch-del { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:7px 13px; font-size:12px; font-weight:600; cursor:pointer; }
+.batch-del:disabled { opacity:.45; cursor:default; }
+.batch-cancel { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 13px; font-size:12px; font-weight:600; cursor:pointer; }
+
 /* Delete confirmation modal */
 .del-modal { position:fixed; inset:0; background:rgba(15,18,24,.5); z-index:2500; display:flex; align-items:center; justify-content:center; backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); animation:fadeIn .2s ease; }
 .del-box { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-lg); padding:28px 30px; max-width:420px; width:88%; text-align:center; box-shadow:0 20px 60px rgba(26,29,36,.22); }
@@ -486,11 +499,17 @@ function trackClick(name, ext1) {
         <button class="filter-tab" data-filter="saved">⭐ 保存</button>
         <button class="filter-tab" data-filter="recent">📹 录像</button>
       </div>
+      <button class="btn btn-secondary" id="multiSelectBtn" style="display:none;">☑️ 多选删除</button>
     </div>
     <div class="event-list" id="eventList">
       <div style="padding:20px 16px;color:var(--dim);font-size:13px;text-align:center;">
         请选择 TeslaCam 文件夹或视频文件
       </div>
+    </div>
+    <div class="batch-bar" id="batchBar">
+      <span class="batch-count" id="batchCount">已选 0 项</span>
+      <button class="batch-cancel" id="batchCancel">取消</button>
+      <button class="batch-del" id="batchDel" disabled>删除所选</button>
     </div>
     <div class="sidebar-footer">
       <button class="btn btn-tip" id="tipBtn">💰 打赏作者</button>
@@ -1060,6 +1079,17 @@ function parseFolderFiles(files) {
 // ═══════════════════════════════════════════
 const canDeleteFiles = hasFSAccess; // only FS Access path keeps file handles
 
+// Multi-select UI wiring (functions defined later in this script)
+if (canDeleteFiles) {
+  const msBtn = document.getElementById('multiSelectBtn');
+  if (msBtn) msBtn.style.display = 'inline-flex';
+  document.getElementById('multiSelectBtn')?.addEventListener('click', () => {
+    if (multiSelectMode) exitMultiSelectMode(); else enterMultiSelectMode();
+  });
+  document.getElementById('batchCancel')?.addEventListener('click', exitMultiSelectMode);
+  document.getElementById('batchDel')?.addEventListener('click', requestBatchDelete);
+}
+
 // Collect all File objects belonging to an event
 function filesOfEvent(ev) {
   const out = [];
@@ -1252,6 +1282,174 @@ function renderEventList() {
       requestDeleteEvent(idx);
     };
     list.appendChild(div);
+  });
+}
+
+// ═══════════════════════════════════════════
+// Multi-select batch delete (cross-event)
+// ═══════════════════════════════════════════
+let multiSelectMode = false;
+let selected = new Set();   // keys: "ev:<idx>" | "seg:<evIdx>:<segIdx>"
+const msEvKey = i => `ev:${i}`;
+const msSegKey = (ei, si) => `seg:${ei}:${si}`;
+
+function renderEventListMulti() {
+  const list = document.getElementById('eventList');
+  list.innerHTML = '';
+  if (!events.length) {
+    list.innerHTML = '<div style="padding:20px;color:var(--dim);font-size:13px;text-align:center;">没有找到视频文件</div>';
+    return;
+  }
+  events.forEach((ev, idx) => {
+    const segCount = ev.segments.length;
+    const startTime = formatEventTime(ev.segments[0].name);
+    const endTime = formatEventTime(ev.segments[segCount - 1].name);
+    const timeDisplay = segCount > 1
+      ? `${startTime.split(' ')[0]} ${startTime.split(' ')[1]}~${endTime.split(' ')[1]}`
+      : startTime;
+    const typeStr = ev.type || '📹 录像';
+    const icon = typeStr.split(' ')[0];
+    const typeLabel = typeStr.split(' ').slice(1).join(' ') || '录像';
+    const evChecked = selected.has(msEvKey(idx));
+
+    let typeClass = 'ev-type-recent';
+    if (typeStr.includes('哨兵')) typeClass = 'ev-type-sentry';
+    else if (typeStr.includes('手动') || typeStr.includes('保存')) typeClass = 'ev-type-saved';
+
+    const row = document.createElement('div');
+    row.className = 'event-item ms-row';
+    row.dataset.type = typeClass;
+    row.innerHTML = `
+      <label class="ms-check-wrap"><input type="checkbox" class="ms-check ev-check" data-ev="${idx}" ${evChecked ? 'checked' : ''}></label>
+      <div class="ev-icon">${icon}</div>
+      <div class="ev-info"><div class="ev-time">${timeDisplay}</div><span class="ev-type-badge ${typeClass}">${typeLabel}</span></div>
+      <div class="ev-segs">${segCount}段</div>`;
+    const evCb = row.querySelector('.ev-check');
+    evCb.onchange = () => {
+      ev.segments.forEach((_, si) => {
+        const k = msSegKey(idx, si);
+        if (evCb.checked) selected.add(k); else selected.delete(k);
+      });
+      if (evCb.checked) selected.add(msEvKey(idx)); else selected.delete(msEvKey(idx));
+      syncSegChecksForEvent(idx);
+      updateBatchBar();
+    };
+    list.appendChild(row);
+
+    ev.segments.forEach((seg, si) => {
+      const sd = document.createElement('div');
+      sd.className = 'seg-item ms-row';
+      const segLabel = `段 ${si + 1}: ${seg.name.split('_')[1]}`;
+      const segChecked = selected.has(msSegKey(idx, si));
+      sd.innerHTML = `<label class="ms-check-wrap"><input type="checkbox" class="ms-check seg-check" data-ev="${idx}" data-seg="${si}" ${segChecked ? 'checked' : ''}></label><span class="seg-label">${segLabel}</span>`;
+      const segCb = sd.querySelector('.seg-check');
+      segCb.onchange = () => {
+        const k = msSegKey(idx, si);
+        if (segCb.checked) selected.add(k); else selected.delete(k);
+        // 事件勾选状态 = 其下所有段都被勾选
+        const allChecked = ev.segments.every((_, s) => selected.has(msSegKey(idx, s)));
+        const evCbEl = list.querySelector(`.ev-check[data-ev="${idx}"]`);
+        if (evCbEl) {
+          evCbEl.checked = allChecked;
+          if (allChecked) selected.add(msEvKey(idx)); else selected.delete(msEvKey(idx));
+        }
+        updateBatchBar();
+      };
+      list.appendChild(sd);
+    });
+  });
+}
+
+function syncSegChecksForEvent(idx) {
+  const ev = events[idx];
+  const checked = selected.has(msEvKey(idx));
+  document.querySelectorAll(`.seg-check[data-ev="${idx}"]`).forEach(cb => { cb.checked = checked; });
+}
+
+function updateBatchBar() {
+  const bar = document.getElementById('batchBar');
+  const count = document.getElementById('batchCount');
+  const del = document.getElementById('batchDel');
+  const { fullEvents, parts } = collectSelection();
+  const n = fullEvents.length + parts.length;
+  count.textContent = n ? `已选 ${n} 项` : '已选 0 项';
+  del.disabled = n === 0;
+}
+
+function enterMultiSelectMode() {
+  if (!canDeleteFiles || multiSelectMode) return;
+  multiSelectMode = true;
+  selected.clear();
+  const btn = document.getElementById('multiSelectBtn');
+  btn.classList.add('on');
+  btn.textContent = '✕ 退出多选';
+  document.getElementById('batchBar').classList.add('show');
+  trackClick('多选删除入口');
+  renderEventListMulti();
+  updateBatchBar();
+}
+
+function exitMultiSelectMode() {
+  if (!multiSelectMode) return;
+  multiSelectMode = false;
+  selected.clear();
+  const btn = document.getElementById('multiSelectBtn');
+  btn.classList.remove('on');
+  btn.textContent = '☑️ 多选删除';
+  document.getElementById('batchBar').classList.remove('show');
+  renderEventList();
+}
+
+// Collect selected items, dedupe: an event fully selected is treated as one whole-event delete
+function collectSelection() {
+  const fullEvents = [];   // ev objects (all segments selected)
+  const parts = [];        // { evIdx, segIdx }
+  events.forEach((ev, ei) => {
+    if (selected.has(msEvKey(ei))) { fullEvents.push(ev); return; }
+    ev.segments.forEach((_, si) => {
+      if (selected.has(msSegKey(ei, si))) parts.push({ evIdx: ei, segIdx: si });
+    });
+  });
+  return { fullEvents, parts };
+}
+
+async function requestBatchDelete() {
+  const { fullEvents, parts } = collectSelection();
+  if (!fullEvents.length && !parts.length) return;
+  let fileCount = 0;
+  fullEvents.forEach(ev => { fileCount += filesOfEvent(ev).length; });
+  parts.forEach(({ evIdx, segIdx }) => { fileCount += filesOfSegment(events[evIdx].segments[segIdx]).length; });
+
+  const lines = [];
+  if (fullEvents.length) lines.push(`${fullEvents.length} 个完整事件`);
+  if (parts.length) lines.push(`${parts.length} 个时间段（跨事件）`);
+  lines.push(`共 ${fileCount} 个视频文件`);
+  confirmDelete({
+    title: '批量删除所选视频？',
+    lines,
+    onConfirm: async () => {
+      let deletedCount = 0;
+      // Whole events first (folder-level delete, cleans thumb.png etc.)
+      for (const ev of fullEvents) {
+        const r = await deleteEvent(ev);
+        deletedCount += r.count;
+      }
+      // Loose segments via per-file delete
+      for (const { evIdx, segIdx } of parts) {
+        const fs = filesOfSegment(events[evIdx].segments[segIdx]);
+        await deleteFiles(fs);
+        deletedCount += fs.length;
+      }
+      trackClick('删除片段成功', `批量:${fullEvents.length}事件+${parts.length}段/${deletedCount}文件`);
+      showToast(`已删除 ${deletedCount} 个视频文件`);
+      // 删除成功：退出多选模式（清空 selected、恢复按钮/面板、重渲染列表）
+      multiSelectMode = false;
+      selected.clear();
+      const msBtn = document.getElementById('multiSelectBtn');
+      if (msBtn) { msBtn.classList.remove('on'); msBtn.textContent = '☑️ 多选删除'; }
+      document.getElementById('batchBar').classList.remove('show');
+      await rebuildAfterDelete();
+    }
   });
 }
 
