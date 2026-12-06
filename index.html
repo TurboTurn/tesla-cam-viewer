@@ -143,6 +143,14 @@ body > footer .sep { color:var(--border); margin:0 4px; }
 .ms-check { flex-shrink:0; width:16px; height:16px; margin-right:9px; accent-color:var(--accent); cursor:pointer; }
 .event-item.ms-row, .seg-item.ms-row { cursor:default; }
 .event-item.ms-row:hover, .seg-item.ms-row:hover { background:transparent; }
+.ms-expand {
+  font-size:12px; color:var(--dim); flex-shrink:0; font-weight:500;
+  background:transparent; border:none; cursor:pointer; padding:4px 6px; border-radius:6px;
+  display:flex; align-items:center; gap:3px;
+}
+.ms-expand:hover { background:var(--hover); color:var(--text); }
+.ms-expand .ev-arrow { display:inline-block; transition:transform .2s ease; font-size:9px; opacity:.6; }
+.ms-expand.open .ev-arrow { transform:rotate(180deg); opacity:1; }
 .batch-bar { display:none; align-items:center; gap:8px; padding:10px 14px; border-top:1px solid var(--border); background:var(--panel); box-shadow:0 -4px 16px rgba(20,25,35,.08); flex-shrink:0; z-index:5; }
 .batch-bar.show { display:flex; }
 .batch-count { flex:1; font-size:13px; color:var(--text); font-weight:600; }
@@ -1290,6 +1298,7 @@ function renderEventList() {
 // ═══════════════════════════════════════════
 let multiSelectMode = false;
 let selected = new Set();   // keys: "ev:<idx>" | "seg:<evIdx>:<segIdx>"
+let msExpanded = new Set(); // 多选模式下展开段列表的事件 idx
 const msEvKey = i => `ev:${i}`;
 const msSegKey = (ei, si) => `seg:${ei}:${si}`;
 
@@ -1316,6 +1325,7 @@ function renderEventListMulti() {
     if (typeStr.includes('哨兵')) typeClass = 'ev-type-sentry';
     else if (typeStr.includes('手动') || typeStr.includes('保存')) typeClass = 'ev-type-saved';
 
+    const expanded = msExpanded.has(idx);
     const row = document.createElement('div');
     row.className = 'event-item ms-row';
     row.dataset.type = typeClass;
@@ -1323,7 +1333,7 @@ function renderEventListMulti() {
       <label class="ms-check-wrap"><input type="checkbox" class="ms-check ev-check" data-ev="${idx}" ${evChecked ? 'checked' : ''}></label>
       <div class="ev-icon">${icon}</div>
       <div class="ev-info"><div class="ev-time">${timeDisplay}</div><span class="ev-type-badge ${typeClass}">${typeLabel}</span></div>
-      <div class="ev-segs">${segCount}段</div>`;
+      <button class="ms-expand${expanded ? ' open' : ''}" data-ev="${idx}" aria-label="${expanded ? '收起' : '展开'}时间段">${segCount}段 <span class="ev-arrow">▾</span></button>`;
     const evCb = row.querySelector('.ev-check');
     evCb.onchange = () => {
       ev.segments.forEach((_, si) => {
@@ -1336,7 +1346,14 @@ function renderEventListMulti() {
     };
     list.appendChild(row);
 
-    ev.segments.forEach((seg, si) => {
+    // 展开/收起时间段列表（默认收起，点事件右侧按钮展开）
+    row.querySelector('.ms-expand').onclick = (e) => {
+      e.stopPropagation();
+      if (msExpanded.has(idx)) msExpanded.delete(idx); else msExpanded.add(idx);
+      renderEventListMulti();
+    };
+
+    if (expanded) ev.segments.forEach((seg, si) => {
       const sd = document.createElement('div');
       sd.className = 'seg-item ms-row';
       const segLabel = `段 ${si + 1}: ${seg.name.split('_')[1]}`;
@@ -1380,6 +1397,7 @@ function enterMultiSelectMode() {
   if (!canDeleteFiles || multiSelectMode) return;
   multiSelectMode = true;
   selected.clear();
+  msExpanded.clear();
   const btn = document.getElementById('multiSelectBtn');
   btn.classList.add('on');
   btn.textContent = '✕ 退出多选';
@@ -1445,6 +1463,7 @@ async function requestBatchDelete() {
       // 删除成功：退出多选模式（清空 selected、恢复按钮/面板、重渲染列表）
       multiSelectMode = false;
       selected.clear();
+      msExpanded.clear();
       const msBtn = document.getElementById('multiSelectBtn');
       if (msBtn) { msBtn.classList.remove('on'); msBtn.textContent = '☑️ 多选删除'; }
       document.getElementById('batchBar').classList.remove('show');
