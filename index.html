@@ -96,7 +96,9 @@ body > footer .sep { color:var(--border); margin:0 4px; }
 .event-item .ev-icon { font-size:15px; flex-shrink:0; width:20px; text-align:center; opacity:.7; }
 .event-item.active .ev-icon { opacity:1; }
 .event-item .ev-info { flex:1; min-width:0; }
-.event-item .ev-time { font-size:17px; font-weight:500; letter-spacing:-.01em; }
+.event-item .ev-date { font-size:11px; color:var(--dim); font-weight:500; line-height:1.3; letter-spacing:.01em; }
+.event-item.active .ev-date { color:rgba(255,255,255,.75); }
+.event-item .ev-time { font-size:14px; font-weight:600; letter-spacing:-.01em; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .event-item .ev-type-badge { display:inline-block; font-size:9px; padding:2px 7px; border-radius:10px; margin-top:4px; font-weight:600; letter-spacing:.02em; }
 .event-item .ev-segs { font-size:12px; color:var(--dim); flex-shrink:0; font-weight:500; }
 .event-item .ev-arrow { display:inline-block; transition:transform .25s ease; font-size:9px; opacity:.5; }
@@ -393,7 +395,8 @@ body > footer .sep { color:var(--border); margin:0 4px; }
   .upload-btns .btn { width:100%; }
   .btn { padding:10px 16px; font-size:17px; }
   .event-item { padding:11px 14px; }
-  .event-item .ev-time { font-size:17px; }
+  .event-item .ev-time { font-size:15px; }
+  .event-item .ev-date { font-size:12px; }
   .event-item .ev-type-badge { font-size:11px; padding:2px 6px; }
   .event-item .ev-segs { font-size:12px; }
   .seg-item { font-size:15px; padding:7px 16px 7px 32px; }
@@ -1254,18 +1257,8 @@ function renderEventList() {
     div.dataset.type = typeClass;
 
     const segCount = ev.segments.length;
-    const startTime = formatEventTime(ev.segments[0].name);
-    const endTime = formatEventTime(ev.segments[ev.segments.length - 1].name);
-
-    let timeDisplay;
-    if (segCount > 1) {
-      const startShort = startTime.split(' ')[1] || startTime;
-      const endShort = endTime.split(' ')[1] || endTime;
-      const dateStr = startTime.split(' ')[0] || '';
-      timeDisplay = `${dateStr} ${startShort}~${endShort}`;
-    } else {
-      timeDisplay = startTime;
-    }
+    const { dateStr, timeStr } = getTimeParts(ev);
+    const timeDisplay = `${dateStr} ${timeStr}`;
 
     // Extract icon and type class
     const typeStr = ev.type || '📹 录像';
@@ -1275,7 +1268,8 @@ function renderEventList() {
     div.innerHTML = `
       <div class="ev-icon">${icon}</div>
       <div class="ev-info">
-        <div class="ev-time">${timeDisplay}</div>
+        <div class="ev-date">${dateStr}</div>
+        <div class="ev-time">${timeStr}</div>
         <span class="ev-type-badge ${typeClass}">${typeLabel}</span>
       </div>
       <div class="ev-segs">${segCount}段 <span class="ev-arrow">▾</span></div>
@@ -1311,11 +1305,7 @@ function renderEventListMulti() {
   }
   events.forEach((ev, idx) => {
     const segCount = ev.segments.length;
-    const startTime = formatEventTime(ev.segments[0].name);
-    const endTime = formatEventTime(ev.segments[segCount - 1].name);
-    const timeDisplay = segCount > 1
-      ? `${startTime.split(' ')[0]} ${startTime.split(' ')[1]}~${endTime.split(' ')[1]}`
-      : startTime;
+    const { dateStr, timeStr } = getTimeParts(ev);
     const typeStr = ev.type || '📹 录像';
     const icon = typeStr.split(' ')[0];
     const typeLabel = typeStr.split(' ').slice(1).join(' ') || '录像';
@@ -1332,7 +1322,7 @@ function renderEventListMulti() {
     row.innerHTML = `
       <label class="ms-check-wrap"><input type="checkbox" class="ms-check ev-check" data-ev="${idx}" ${evChecked ? 'checked' : ''}></label>
       <div class="ev-icon">${icon}</div>
-      <div class="ev-info"><div class="ev-time">${timeDisplay}</div><span class="ev-type-badge ${typeClass}">${typeLabel}</span></div>
+      <div class="ev-info"><div class="ev-date">${dateStr}</div><div class="ev-time">${timeStr}</div><span class="ev-type-badge ${typeClass}">${typeLabel}</span></div>
       <button class="ms-expand${expanded ? ' open' : ''}" data-ev="${idx}" aria-label="${expanded ? '收起' : '展开'}时间段">${segCount}段 <span class="ev-arrow">▾</span></button>`;
     const evCb = row.querySelector('.ev-check');
     evCb.onchange = () => {
@@ -1475,6 +1465,20 @@ async function requestBatchDelete() {
 function formatEventTime(name) {
   // 2024-01-15_10-23-45 → 2024-01-15 10:23:45
   return name.replace('_', ' ').replace(/-/g, (m, i) => i > 10 ? ':' : '-');
+}
+
+// 拆成日期行 + 时间行，避免长时间串和段数按钮挤在一起
+function getTimeParts(ev) {
+  const segCount = ev.segments.length;
+  const startTime = formatEventTime(ev.segments[0].name);
+  const endTime = formatEventTime(ev.segments[segCount - 1].name);
+  const dateStr = startTime.split(' ')[0] || '';
+  const startShort = startTime.split(' ')[1] || startTime;
+  if (segCount > 1) {
+    const endShort = endTime.split(' ')[1] || endTime;
+    return { dateStr, timeStr: `${startShort}~${endShort}` };
+  }
+  return { dateStr, timeStr: startShort };
 }
 
 // ═══════════════════════════════════════════
